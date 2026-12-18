@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Traces Please</title>
+<meta name="claude:search" content="Traces Please: a Papers, Please–style labeling game for fiber photometry. Mice arrive at a photometry rig, their 5-minute trace appears on the acquisition monitor, and the player stamps it Accept, Flag for review or Reject. Pixel-art night-shift lab scene with LED driver, scope and loupe tools; labels export as CSV.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;700&family=VT323&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0d0f15;--wall:#171b26;--panel:#202634;--edge:#3a4256;--ink:#ece6d2;--dim:#8f97a8;--phos:#62f08a;--vio:#b892ff;--blue:#47a6ff;--amber:#ffc04a;--red:#ff6a5c;--paper:#f1e7c6;--paperink:#2b2418}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Pixelify Sans",ui-monospace,Consolas,monospace;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between;padding:10px 18px;background:#0a0c11;border-bottom:3px solid var(--edge)}
+header h1{margin:0;font-size:26px;letter-spacing:1px;color:var(--blue);text-shadow:0 0 12px #47a6ff88}
+header .meta{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--dim);font-size:15px}
+header .meta b{color:var(--ink);font-weight:400}
+.shiftbar{width:140px;height:10px;background:#000;border:2px solid var(--edge);display:inline-block;vertical-align:middle}
+.shiftbar i{display:block;height:100%;background:var(--blue);width:0;transition:width .3s}
+</style>
+<header>
+  <h1>TRACES PLEASE</h1>
+  <div class="meta">
+    <span>Day <b id="hDay">1</b></span>
+    <span>Clock <b id="hClock">22:00</b></span>
+    <span>Shift <span class="shiftbar"><i id="hBar"></i></span> <b id="hCount">0/0</b></span>
+    <span>Tech <b id="hRater">—</b></span>
+  </div>
+</header>
+
+<main>
+<style>
+main{max-width:1320px;margin:0 auto;padding:14px 16px 24px;display:grid;gap:14px;grid-template-columns:250px minmax(0,1fr) 250px;grid-template-areas:"stage monitor card" "tools console scope"}
+@media(max-width:1050px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"monitor monitor" "stage card" "console console" "tools scope"}}
+@media(max-width:640px){main{grid-template-columns:minmax(0,1fr);grid-template-areas:"monitor" "console" "card" "stage" "tools" "scope"}}
+.box{background:var(--panel);border:3px solid var(--edge);border-radius:4px;box-shadow:inset 0 0 0 2px #0006,0 6px 0 #0008;position:relative}
+.label{position:absolute;top:-12px;left:10px;background:var(--edge);color:var(--ink);font-size:13px;padding:0 8px;border-radius:2px}
+
+/* stage: the arena under the rig */
+#stage .label{top:4px;z-index:4}
+#stage{grid-area:stage;min-height:330px;overflow:hidden;background:linear-gradient(#141824 0 60%,#2a2216 60%);}
+#commutator{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:46px;height:30px;background:#5b6478;border:3px solid #2b3140;border-radius:3px}
+#commutator::after{content:"";position:absolute;left:50%;top:100%;width:4px;height:12px;margin-left:-2px;background:#9aa6bf}
+#ledbox{position:absolute;top:14px;left:12px;width:64px;padding:4px;background:#101319;border:2px solid #3a4256;font-size:11px;color:var(--dim);text-align:center;line-height:1.1}
+#ledbox .led{display:inline-block;width:10px;height:10px;border-radius:50%;margin:3px 3px 0;background:#222}
+#led470.on{background:var(--blue);box-shadow:0 0 8px var(--blue)}
+#led405.on{background:var(--vio);box-shadow:0 0 8px var(--vio)}
+#arena{position:absolute;left:8%;right:8%;bottom:16px;height:40%;border:3px solid #6b5a3a;border-top:none;background:repeating-linear-gradient(45deg,#3a2e1c 0 6px,#33281a 6px 12px)}
+#mouseWrap{position:absolute;left:50%;bottom:34px;width:150px;margin-left:-75px;transition:transform .45s cubic-bezier(.5,0,.5,1),opacity .45s}
+#mouseWrap.out-right{transform:translateX(260px);opacity:0}
+#mouseWrap.out-up{transform:translateY(-260px);opacity:0}
+#mouseWrap.out-down{transform:translateY(160px) rotate(25deg);opacity:0}
+#mouseWrap.in{transform:translateX(-260px);opacity:0;transition:none}
+#mouseWrap svg{display:block;overflow:visible}
+.cord{filter:drop-shadow(0 0 4px #47a6ff)}
+@keyframes fidget{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+#mouseBody{animation:fidget 1.4s steps(2) infinite;transform-origin:center}
+#bubble{position:absolute;z-index:3;left:10px;right:10px;top:58px;background:#fff;color:#1b1b1b;font-size:14px;padding:6px 9px;border-radius:6px;border:2px solid #000;min-height:20px}
+#bubble::after{content:"";position:absolute;bottom:-10px;left:60%;border:8px solid transparent;border-top-color:#000}
+</style>
+<section id="stage" class="box" aria-label="Rig stage">
+  <span class="label">Rig 2 · arena</span>
+  <div id="ledbox">LED DRIVER<br><span class="led on" id="led470"></span><span class="led" id="led405"></span><br>470 405</div>
+  <div id="commutator" title="Rotary commutator"></div>
+  <div id="bubble">…</div>
+  <div id="arena"></div>
+  <div id="mouseWrap">
+    <svg viewBox="0 0 120 150" width="150" height="188" aria-hidden="true">
+      <path class="cord" d="M87 -96 C87 -40 92 20 87 98" stroke="#47a6ff" stroke-width="2.5" fill="none"/>
+      <g id="mouseBody">
+        <path d="M14 128 C-4 132 -6 146 14 144" stroke="#d99aa3" stroke-width="3.5" fill="none"/>
+        <ellipse cx="50" cy="124" rx="38" ry="20" id="fur" fill="#3b3d45"/>
+        <circle cx="87" cy="114" r="15" id="fur2" fill="#43464f"/>
+        <circle cx="79" cy="100" r="8" fill="#e6a9b4" stroke="#43464f" stroke-width="3" id="ear"/>
+        <rect x="80" y="96" width="14" height="8" rx="2" fill="#e9e4d4"/>
+        <rect x="85" y="86" width="4" height="12" fill="#d6dcea"/>
+        <circle cx="93" cy="111" r="2.6" fill="#0b0b0b"/>
+        <circle cx="94" cy="110" r=".9" fill="#fff"/>
+        <circle cx="102" cy="118" r="3" fill="#e79aa8"/>
+        <rect x="30" y="140" width="9" height="5" rx="2" fill="#e6a9b4"/>
+        <rect x="62" y="140" width="9" height="5" rx="2" fill="#e6a9b4"/>
+      </g>
+    </svg>
+  </div>
+</section>
+
+<style>
+#monitor{grid-area:monitor;padding:14px;background:#11141b}
+#screen{background:#020a05;border:4px solid #000;border-radius:10px;box-shadow:inset 0 0 40px #0b3d1b,0 0 0 3px #2a2f3b;position:relative;overflow:hidden}
+#screen::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(#0000 0 2px,#0003 2px 3px)}
+#scrHead{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;padding:6px 12px 0;font:20px/1 "VT323",monospace;color:var(--phos);text-shadow:0 0 6px #62f08a99}
+#trace{display:block;width:100%;height:340px;cursor:default}
+#trace.loupe{cursor:zoom-in}
+#scrFoot{padding:0 12px 6px;font:17px/1.1 "VT323",monospace;color:#3d9a58}
+#sticky{position:absolute;right:16px;top:44px;width:230px;background:#ffe36e;color:#2a2410;padding:10px 12px 12px;font-size:15px;line-height:1.3;transform:rotate(2.5deg);box-shadow:3px 5px 0 #0007;z-index:2}
+#sticky b{display:block;margin-bottom:4px}
+#sticky button{margin-top:8px;background:#2a2410;color:#ffe36e;border:0;padding:6px 10px;min-height:36px}
+</style>
+<section id="monitor" class="box" aria-label="Acquisition monitor">
+  <span class="label">Acquisition PC</span>
+  <div id="screen">
+    <div id="scrHead"><span id="scrTitle">NO SIGNAL</span><span id="scrRange"></span></div>
+    <canvas id="trace" aria-label="Fiber photometry trace"></canvas>
+    <div id="scrFoot">Waiting for subject…</div>
+    <div id="sticky" class="hidden" role="alert"><b>Note from the PI</b><span id="stickyText"></span><br><button id="stickyOk">Got it</button></div>
+  </div>
+</section>
+
+<style>
+#card{grid-area:card;background:var(--paper);color:var(--paperink);border-color:#a89466;padding:18px 16px 14px;font-size:15px}
+#card .label{background:#a89466;color:#fff}
+#card h2{margin:0 0 6px;font-size:22px}
+#card dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin:0}
+#card dt{color:#7a6a46}
+#card dd{margin:0;overflow-wrap:anywhere}
+#card .stamp{margin-top:12px;border:3px solid;display:inline-block;padding:2px 10px;font-size:20px;transform:rotate(-8deg);opacity:0;transition:opacity .15s}
+#card .stamp.show{opacity:.85}
+</style>
+<section id="card" class="box" aria-label="Cage card">
+  <span class="label">Cage card</span>
+  <h2 id="cName">—</h2>
+  <dl id="cFields"></dl>
+  <div id="stamp" class="stamp"></div>
+</section>
+
+<style>
+#tools{grid-area:tools;padding:18px 12px 12px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tool{background:#12161f;border:2px solid var(--edge);border-radius:4px;padding:8px;min-height:52px;text-align:left;font-size:14px;line-height:1.2}
+.tool kbd{float:right;color:var(--dim);font:16px "VT323",monospace}
+.tool.on{border-color:var(--amber);background:#2a2412;box-shadow:0 0 0 1px var(--amber) inset}
+.tool small{display:block;color:var(--dim);font-size:12px;margin-top:3px}
+</style>
+<section id="tools" class="box" aria-label="Bench tools">
+  <span class="label">Bench tools</span>
+  <button class="tool" data-tool="ref"><kbd>V</kbd>405 LED<small>overlay reference</small></button>
+  <button class="tool" data-tool="loupe"><kbd>Z</kbd>Loupe<small>click trace to zoom 30 s</small></button>
+  <button class="tool" data-tool="raw"><kbd>W</kbd>Raw view<small>unprocessed 470 / 405</small></button>
+  <button class="tool" data-tool="scope"><kbd>S</kbd>Spectrum<small>power vs frequency</small></button>
+</section>
+
+<style>
+#console{grid-area:console;padding:18px 14px 14px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.big{border:0;border-radius:6px;padding:14px 8px;min-height:74px;font-size:19px;font-weight:700;color:#10130f;box-shadow:0 6px 0 #0009;transition:transform .06s}
+.big:active{transform:translateY(4px);box-shadow:0 2px 0 #0009}
+.big small{display:block;font-weight:400;font-size:13px;opacity:.75}
+.big:disabled{filter:grayscale(.8) brightness(.6);cursor:default}
+#bAccept{background:var(--phos)} #bFlag{background:var(--amber)} #bReject{background:var(--red)}
+</style>
+<section id="console" class="box" aria-label="Decision console">
+  <span class="label">Decision</span>
+  <button class="big" id="bAccept" data-label="accept">ACCEPT<small>into dataset · A / 1</small></button>
+  <button class="big" id="bFlag" data-label="flag">FLAG<small>for PI review · F / 2</small></button>
+  <button class="big" id="bReject" data-label="reject">REJECT<small>exclude · R / 3</small></button>
+</section>
+
+<style>
+#scopeBox{grid-area:scope;padding:16px 10px 10px;background:#11141b}
+#scope{display:block;width:100%;height:120px;background:#020a05;border:3px solid #000;border-radius:6px}
+#scopeOff{position:absolute;inset:16px 10px 10px;display:grid;place-items:center;color:var(--dim);font-size:14px;text-align:center}
+</style>
+<section id="scopeBox" class="box" aria-label="Spectrum analyzer">
+  <span class="label">Spectrum analyzer</span>
+  <canvas id="scope"></canvas>
+  <div id="scopeOff">Powered off — press S</div>
+</section>
+</main>
+
+<style>
+footer{max-width:1320px;margin:0 auto;padding:0 16px 28px;color:var(--dim);font-size:13px}
+.modal{position:fixed;inset:0;background:#05070bcc;display:grid;place-items:center;padding:16px;z-index:10;overflow:auto}
+.sheet{background:var(--panel);border:3px solid var(--edge);border-radius:6px;max-width:620px;width:100%;padding:22px;box-shadow:0 10px 0 #000a}
+.sheet h2{margin:0 0 4px;font-size:34px;color:var(--blue);line-height:1.05}
+.sheet p{color:#c9c3b0;margin:8px 0}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+.row label{color:var(--dim);font-size:14px}
+input[type=text],select{background:#0b0e14;border:2px solid var(--edge);color:var(--ink);font:16px "Pixelify Sans",monospace;padding:8px 10px;min-height:44px;border-radius:4px}
+.btn{background:#2d3548;border:2px solid var(--edge);border-radius:4px;padding:10px 14px;min-height:44px}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:#06101c;font-weight:700}
+.btn:disabled{opacity:.45;cursor:default}
+.fileBtn{position:relative;overflow:hidden}
+.fileBtn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+#loadNote{font-size:14px;color:var(--phos);min-height:20px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:14px 0}
+.stat{background:#12161f;border:2px solid var(--edge);border-radius:4px;padding:8px 10px}
+.stat b{display:block;font-size:26px;color:var(--ink)}
+.stat span{font-size:13px;color:var(--dim)}
+.paper{height:16px;background:#000;border:2px solid var(--edge);margin:6px 0}
+.paper i{display:block;height:100%;background:linear-gradient(90deg,var(--blue),var(--phos));width:0;transition:width .8s}
+#csvBox{width:100%;height:90px;background:#0b0e14;color:var(--dim);border:2px solid var(--edge);font:12px ui-monospace,monospace}
+</style>
+<footer>Prototype for FPViz. Each card is one channel × one 5-minute window. Display: per-window linear detrend, 405 scaled to 470 by least squares, robust Z (median / MAD) on a fixed −6 to 16 Z axis. Synthetic mice are gold items with known answers; labels are saved in this browser only.</footer>
+
+<div id="startModal" class="modal">
+  <div class="sheet">
+    <h2>Night shift at the photometry rig</h2>
+    <p>Mice come to your rig one at a time. Clip them in, watch five minutes of signal, and decide: <b style="color:var(--phos)">accept</b> it into the dataset, <b style="color:var(--amber)">flag</b> it for the PI, or <b style="color:var(--red)">reject</b> it.</p>
+    <div class="row"><label for="rater">Your initials</label><input id="rater" type="text" maxlength="12" placeholder="e.g. WB" autocomplete="off"><label for="shiftLen">Mice per shift</label><select id="shiftLen"><option>10</option><option selected>15</option><option>25</option><option>40</option></select></div>
+    <div class="row">
+      <span class="btn fileBtn">Load recordings…<input id="fileIn" type="file" accept=".csv" multiple></span>
+      <span class="btn fileBtn">Load folder…<input id="dirIn" type="file" webkitdirectory multiple></span>
+    </div>
+    <div id="loadNote">No recordings loaded: the shift will be a training shift with synthetic mice only.</div>
+    <div class="row"><button class="btn primary" id="startBtn">Clock in</button><span id="savedNote" style="color:var(--dim);font-size:14px"></span></div>
+    <div class="row"><button class="btn" id="dlAll">Download all labels (CSV)</button><button class="btn" id="copyAll">Copy CSV</button><button class="btn" id="clearAll">Clear saved labels</button></div>
+  </div>
+</div>
+
+<div id="endModal" class="modal hidden">
+  <div class="sheet">
+    <h2 id="endTitle">Shift complete</h2>
+    <p id="endText"></p>
+    <div class="stats" id="endStats"></div>
+    <div style="font-size:14px;color:var(--dim)">Manuscript progress</div>
+    <div class="paper"><i id="paperBar"></i></div>
+    <div class="row"><button class="btn primary" id="nextShift">Next shift</button><button class="btn" id="dlShift">Download labels (CSV)</button><button class="btn" id="copyShift">Copy CSV</button><button class="btn" id="toMenu">Main menu</button></div>
+    <textarea id="csvBox" class="hidden" readonly aria-label="CSV text"></textarea>
+  </div>
+</div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const WIN = 300, GOLD_EVERY = 5, YMIN = -6, YMAX = 16, STORE = 'rigcheck.labels.v1';
+const rnd = (a, b) => a + Math.random() * (b - a);
+const irnd = (a, b) => Math.floor(rnd(a, b + 1));
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const gauss = () => { let u = 0; while (!u) u = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random()); };
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const ORDER = { accept: 0, flag: 1, reject: 2 };
+
+// ---------- synthetic mice (gold items with known answers) ----------
+const ARCH = {
+  steady:      { cls: 'accept', name: 'Steady Eddie', amp: [5, 10], rate: [.04, .12], arts: [0, 1], artAmp: [1.5, 3], say: 'Just here for the sucrose.', why: 'Clear transients and a flat 405. That one was publishable.' },
+  overachiever:{ cls: 'accept', name: 'The Overachiever', amp: [9, 16], rate: [.1, .2], arts: [0, 1], artAmp: [1.5, 3], say: "I've been practicing my transients.", why: 'Big, fast-rising, slow-decaying events that the 405 does not share. Keep it.' },
+  sleepy:      { cls: 'flag', name: 'The Sleepy One', amp: [2.2, 3.5], rate: [.02, .05], arts: [0, 0], say: '*yawn* …is it over?', why: 'Small, rare events. Could be weak expression, could be a calm mouse. Flag those for me.' },
+  fidgeter:    { cls: 'flag', name: 'The Fidgeter', amp: [5, 9], rate: [.05, .1], arts: [3, 6], artAmp: [4, 8], say: 'I only moved a little. A lot of littles.', why: 'Real transients, but several dips show up in the 405 too. That is a flag, not a toss.' },
+  oldtimer:    { cls: 'flag', name: 'Old Timer', amp: [3, 5], rate: [.04, .08], noise: 1.5, bleach: 3, arts: [0, 2], artAmp: [2, 4], dpo: [80, 95], say: 'Twelve weeks post-op and still going. Mostly.', why: 'Signal fading and noise creeping up. Flag it so we can decide on this animal.' },
+  groomer:     { cls: 'reject', name: 'The Groomer', amp: [2, 4], rate: [.02, .05], arts: [14, 28], artAmp: [6, 18], say: 'I had an itch. Several itches.', why: 'Those dips are in the 405 as well. That is motion, not biology. Reject.' },
+  escape:      { cls: 'reject', name: 'The Escape Artist', amp: [4, 8], rate: [.04, .08], arts: [2, 5], artAmp: [4, 10], steps: [1, 2], say: "What cord? I don't see a cord.", why: 'A step change in both channels is a tangled or bumped patch cord. Reject.' },
+  ghost:       { cls: 'reject', name: 'The Ghost', amp: null, noise: 1.8, arts: [0, 2], artAmp: [2, 4], say: 'Is the light even on?', why: 'No transients at all, just noise. Check the ferrule. Reject.' },
+  unplugged:   { cls: 'reject', name: 'The Chewer', amp: [5, 9], rate: [.05, .1], arts: [0, 2], artAmp: [2, 4], unplug: true, say: 'I may have chewed something.', why: 'Signal falls to the floor in both channels: a disconnection. Reject.' }
+};
+const BY_CLASS = { accept: ['steady', 'overachiever'], flag: ['sleepy', 'fidgeter', 'oldtimer'], reject: ['groomer', 'escape', 'ghost', 'unplugged'] };
+const SENSORS = ['GCaMP6s', 'GCaMP8m', 'dLight1.3b', 'GRAB-DA2m', 'GRAB-5HT3.0'];
+const REGIONS = ['NAc core', 'NAc shell', 'VTA', 'DMS', 'BLA', 'mPFC', 'LHb'];
+const STRAINS = ['C57BL/6J', 'DAT-IRES-Cre', 'D1-Cre', 'A2a-Cre', 'VGAT-Cre'];
+const FURS = [['#3b3d45', '#43464f'], ['#e9e7e1', '#f4f2ec'], ['#6b5440', '#7a614b'], ['#2c2c30', '#36363b']];
+const REAL_SAY = ['Please, my PI is waiting.', 'I did my best in the arena.', 'Is this going in the paper?', 'The cheese was promised.', 'Be gentle. First session.', 'I was told there would be sucrose.'];
+
+function synth(key) {
+  const A = ARCH[key], fs = 20, n = WIN * fs;
+  const t = new Float64Array(n), sig = new Float64Array(n), ref = new Float64Array(n);
+  const trans = new Float64Array(n), mot = new Float64Array(n);
+  const sb = rnd(900, 1600), rb = rnd(700, 1300), sigma = rnd(2.5, 4) * (A.noise || 1);
+  const tau = rnd(400, 1500) / (A.bleach || 1), drop = rnd(.02, .05) * (A.bleach || 1), k = rnd(.6, 1.1);
+  for (let i = 0; i < n; i++) t[i] = i / fs;
+  if (A.amp) {
+    let tt = rnd(0, 8);
+    while (tt < WIN) {
+      const a = rnd(...A.amp) * sigma, tr = .12, td = rnd(.6, 1.6);
+      const tp = tr * Math.log((td + tr) / tr), norm = (1 - Math.exp(-tp / tr)) * Math.exp(-tp / td);
+      const i0 = Math.floor(tt * fs);
+      for (let i = i0; i < Math.min(n, i0 + fs * 10); i++) { const d = (i - i0) / fs; trans[i] += a * (1 - Math.exp(-d / tr)) * Math.exp(-d / td) / norm; }
+      tt += -Math.log(Math.random()) / rnd(...A.rate) + .5;
+    }
+  }
+  const nArt = A.arts ? irnd(...A.arts) : 0;
+  for (let j = 0; j < nArt; j++) {
+    const t0 = rnd(2, WIN - 2), sd = rnd(.4, 3) / 3, a = rnd(...A.artAmp) * sigma * (Math.random() < .75 ? -1 : 1);
+    const lo = Math.max(0, Math.floor((t0 - 4 * sd) * fs)), hi = Math.min(n, Math.ceil((t0 + 4 * sd) * fs));
+    for (let i = lo; i < hi; i++) mot[i] += a * Math.exp(-(((t[i] - t0) / sd) ** 2) / 2);
+  }
+  if (A.steps) for (let j = irnd(...A.steps); j > 0; j--) {
+    const t0 = rnd(30, 270), S = -rnd(15, 35) * sigma, rec = rnd(10, 60);
+    for (let i = Math.floor(t0 * fs); i < n; i++) mot[i] += S * (.4 + .6 * Math.exp(-(t[i] - t0) / rec));
+  }
+  let u0 = -1, u1 = -1;
+  if (A.unplug) { u0 = Math.floor(rnd(40, 200) * fs); u1 = Math.min(n, u0 + Math.floor(rnd(15, 60) * fs)); }
+  for (let i = 0; i < n; i++) {
+    const f = 1 - drop * (1 - Math.exp(-t[i] / tau)) - drop * .3;
+    if (i >= u0 && i < u1) { sig[i] = sb * .06 + sigma * gauss(); ref[i] = rb * .06 + sigma * gauss(); continue; }
+    sig[i] = sb * f + trans[i] + mot[i] + sigma * gauss();
+    ref[i] = rb * f + mot[i] * k * rb / sb + sigma * .8 * gauss();
+  }
+  const fur = pick(FURS);
+  return {
+    id: 'syn-' + Math.random().toString(36).slice(2, 9), source: 'synthetic', gold: A.cls, archetype: key,
+    name: A.name, say: A.say, fur, t, sig, ref, fs, tStart: 0, tEnd: WIN, file: '', channel: 'CH1', win: 0,
+    fields: [['ID', 'M-' + irnd(100, 999)], ['Strain', pick(STRAINS)], ['Sensor', pick(SENSORS)], ['Region', pick(REGIONS)], ['Days post-op', irnd(...(A.dpo || [21, 45]))], ['Session', '5 min']]
+  };
+}
+function goldItem() { const cls = pick(['accept', 'accept', 'flag', 'reject', 'reject']); return synth(pick(BY_CLASS[cls])); }
+
+// ---------- real recordings: RWD (CHn-410 / CHn-470) or Time, Fluorescence, Isosbestic ----------
+function parseRecording(text, name) {
+  let lines = text.split(/\r?\n/);
+  while (lines.length && (!lines[0].trim() || lines[0].trim().startsWith('{'))) lines.shift();
+  if (!lines.length) return [];
+  const head = lines[0].split(',').map(s => s.trim()), lower = head.map(s => s.toLowerCase());
+  const fibers = {}, chans = [];
+  head.forEach((h, i) => { const m = /^CH(\d+)-(\d{3})$/i.exec(h); if (m) (fibers[m[1]] ??= {})[m[2]] = i; });
+  let ti = -1;
+  if (Object.keys(fibers).length) {
+    ti = lower.indexOf('timestamp');
+    for (const [num, w] of Object.entries(fibers)) {
+      if (w['410'] == null) continue;
+      const sigs = Object.keys(w).filter(x => x !== '410').sort();
+      for (const s of sigs) chans.push({ id: sigs.length > 1 ? `CH${num}-${s}` : `CH${num}`, si: w[s], ri: w['410'] });
+    }
+  } else {
+    ti = lower.indexOf('time');
+    const fi = lower.indexOf('fluorescence');
+    let ri = lower.indexOf('isosbestic'); if (ri < 0) ri = lower.indexOf('isobestic');
+    if (fi >= 0 && ri >= 0) chans.push({ id: 'CH1', si: fi, ri });
+  }
+  if (ti < 0 || !chans.length) return [];
+  const rows = [];
+  for (let r = 1; r < lines.length; r++) { if (lines[r]) rows.push(lines[r].split(',')); }
+  const items = [];
+  for (const ch of chans) {
+    const T = [], S = [], R = [];
+    for (const c of rows) { const a = +c[ti], b = parseFloat(c[ch.si]), d = parseFloat(c[ch.ri]); if (isFinite(a) && isFinite(b) && isFinite(d)) { T.push(a); S.push(b); R.push(d); } }
+    if (T.length < 100) continue;
+    const dts = []; for (let i = 1; i < Math.min(T.length, 2000); i++) dts.push(T[i] - T[i - 1]);
+    dts.sort((a, b) => a - b);
+    const scale = dts[dts.length >> 1] > 1 ? .001 : 1;   // RWD TimeStamp is in ms
+    const t0 = T[0], dt = dts[dts.length >> 1] * scale, fs = 1 / dt;
+    const dur = (T[T.length - 1] - t0) * scale;
+    for (let w = 0; w * WIN < dur; w++) {
+      const a = w * WIN, b = a + WIN, idx = [];
+      for (let i = 0; i < T.length; i++) { const tt = (T[i] - t0) * scale; if (tt >= a && tt < b) idx.push(i); }
+      if (idx.length < .8 * WIN * fs) continue;
+      items.push({
+        id: `${name}|${ch.id}|${w}`, source: 'real', file: name, channel: ch.id, win: w, tStart: a, tEnd: b, fs,
+        t: Float64Array.from(idx, i => (T[i] - t0) * scale - a), sig: Float64Array.from(idx, i => S[i]), ref: Float64Array.from(idx, i => R[i]),
+        say: pick(REAL_SAY), fur: pick(FURS),
+        fields: [['File', name], ['Channel', ch.id], ['Window', `${w + 1} (${fmtT(a)}–${fmtT(b)})`], ['Rate', fs.toFixed(1) + ' Hz']]
+      });
+    }
+  }
+  return items;
+}
+const fmtT = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+
+// ---------- display processing ----------
+function median(a) { const b = Float64Array.from(a).sort(); const m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; }
+function detrend(t, y) {
+  const n = t.length; let st = 0, sy = 0, stt = 0, sty = 0;
+  for (let i = 0; i < n; i++) { st += t[i]; sy += y[i]; stt += t[i] * t[i]; sty += t[i] * y[i]; }
+  const b = (n * sty - st * sy) / (n * stt - st * st || 1), a = (sy - b * st) / n;
+  return Float64Array.from(y, (v, i) => v - a - b * t[i]);
+}
+function prep(item) {
+  if (item.prep) return item.prep;
+  const s = detrend(item.t, item.sig), r = detrend(item.t, item.ref);
+  let sr = 0, rr = 0; for (let i = 0; i < s.length; i++) { sr += s[i] * r[i]; rr += r[i] * r[i]; }
+  const beta = rr ? sr / rr : 0, rf = r.map(v => v * beta);
+  const med = median(s), mad = median(s.map(v => Math.abs(v - med))) * 1.4826 || 1, rmed = median(rf);
+  return item.prep = { zs: s.map(v => (v - med) / mad), zr: rf.map(v => (v - rmed) / mad) };
+}
+
+// ---------- drawing ----------
+function fit(c) { const r = c.getBoundingClientRect(), d = devicePixelRatio || 1; c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height]; }
+function series(g, t, y, x0, x1, X, Y, color, w) {
+  g.strokeStyle = color; g.lineWidth = w; g.beginPath();
+  let col = null, mn = 0, mx = 0, first = true;
+  const flush = () => { if (col === null) return; if (first) { g.moveTo(col, Y(mn)); first = false; } else g.lineTo(col, Y(mn)); g.lineTo(col, Y(mx)); };
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] < x0 || t[i] > x1) continue;
+    const px = Math.round(X(t[i])), v = y[i];
+    if (px !== col) { flush(); col = px; mn = mx = v; } else { if (v < mn) mn = v; if (v > mx) mx = v; }
+  }
+  flush(); g.stroke();
+}
+function drawTrace() {
+  const c = $('#trace'), [g, W, H] = fit(c), it = S.item;
+  g.clearRect(0, 0, W, H);
+  if (!it) return;
+  const L = 44, R = 12, T = 10, B = 26, pw = W - L - R, ph = H - T - B;
+  const [x0, x1] = S.zoom || [0, WIN];
+  const X = v => L + (v - x0) / (x1 - x0) * pw;
+  g.font = '16px VT323, monospace'; g.fillStyle = '#3d9a58'; g.strokeStyle = '#0f3a1c'; g.lineWidth = 1;
+  const step = x1 - x0 > 100 ? 60 : 5;
+  for (let s = Math.ceil(x0 / step) * step; s <= x1; s += step) { const x = X(s); g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke(); g.textAlign = 'center'; g.fillText(fmtT(s), Math.min(x, W - 22), H - 7); g.textAlign = 'left'; }
+  if (S.tools.raw) {
+    const band = (y, top, h, color, tag) => {
+      let mn = Infinity, mx = -Infinity; for (const v of y) { if (v < mn) mn = v; if (v > mx) mx = v; }
+      const Y = v => top + h - (v - mn) / (mx - mn || 1) * h;
+      series(g, it.t, y, x0, x1, X, Y, color, 1.3);
+      g.fillStyle = color; g.fillText(`${tag}  ${mn.toFixed(0)}–${mx.toFixed(0)} AU`, L + 6, top + 14);
+    };
+    band(it.sig, T, ph * .48, '#62f08a', '470 raw'); band(it.ref, T + ph * .52, ph * .48, '#b892ff', '405 raw');
+    return;
+  }
+  const Y = v => T + (YMAX - Math.max(YMIN, Math.min(YMAX, v))) / (YMAX - YMIN) * ph;
+  for (let z = -5; z <= 15; z += 5) { const y = Y(z); g.strokeStyle = z ? '#0f3a1c' : '#1d6b35'; g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke(); g.fillStyle = '#3d9a58'; g.fillText(String(z), 8, y + 5); }
+  
+  const p = prep(it);
+  if (S.tools.ref) series(g, it.t, p.zr, x0, x1, X, Y, 'rgba(184,146,255,.9)', 1.3);
+  g.shadowColor = '#62f08a'; g.shadowBlur = 6;
+  series(g, it.t, p.zs, x0, x1, X, Y, '#62f08a', 1.4);
+  g.shadowBlur = 0;
+}
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) { let cr = 1, ci = 0; for (let k = 0; k < len / 2; k++) { const a = i + k, b = a + len / 2, xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr; re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi; const nc = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nc; } }
+  }
+}
+function drawScope() {
+  const c = $('#scope'), [g, W, H] = fit(c), it = S.item;
+  $('#scopeOff').classList.toggle('hidden', !!S.tools.scope);
+  g.clearRect(0, 0, W, H);
+  if (!S.tools.scope || !it) return;
+  const z = prep(it).zs, N = 512, P = new Float64Array(N / 2);
+  let segs = 0;
+  for (let s = 0; s + N <= z.length; s += N / 2) {
+    const re = new Float64Array(N), im = new Float64Array(N);
+    for (let i = 0; i < N; i++) re[i] = z[s + i] * (.5 - .5 * Math.cos(2 * Math.PI * i / (N - 1)));
+    fft(re, im); for (let k = 0; k < N / 2; k++) P[k] += re[k] ** 2 + im[k] ** 2; segs++;
+  }
+  const fmax = Math.min(it.fs / 2, 10), kmax = Math.floor(fmax / it.fs * N);
+  let pm = 0; for (let k = 1; k < kmax; k++) pm = Math.max(pm, P[k]);
+  const X = k => 8 + k / kmax * (W - 16), Y = p => 8 + Math.min(1, -Math.log10(Math.max(p / pm, 1e-6)) / 6) * (H - 26);
+  g.strokeStyle = '#0f3a1c'; g.fillStyle = '#3d9a58'; g.font = '14px VT323, monospace';
+  for (let f = 0; f <= fmax; f += 2) { const x = X(f / it.fs * N); g.beginPath(); g.moveTo(x, 6); g.lineTo(x, H - 18); g.stroke(); g.fillText(f + ' Hz', x - 6, H - 5); }
+  g.strokeStyle = '#62f08a'; g.lineWidth = 1.5; g.beginPath();
+  for (let k = 1; k < kmax; k++) { const x = X(k), y = Y(P[k]); k === 1 ? g.moveTo(x, y) : g.lineTo(x, y); }
+  g.stroke();
+}
+
+// ---------- game state ----------
+const S = { rater: '', day: 1, mode: 'training', pool: [], cursor: 0, queue: [], i: 0, item: null, tools: {}, used: new Set(), t0: 0, busy: false, shift: [], paper: 0, labels: [] };
+try { S.labels = JSON.parse(localStorage.getItem(STORE) || '[]'); } catch { S.labels = []; }
+try { S.paper = +localStorage.getItem(STORE + '.paper') || 0; } catch {}
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S.labels)); localStorage.setItem(STORE + '.paper', S.paper); } catch {} };
+function savedNote() { $('#savedNote').textContent = S.labels.length ? `${S.labels.length} labels saved in this browser` : ''; }
+savedNote();
+
+async function loadFiles(list) {
+  let files = [...list].filter(f => /\.csv$/i.test(f.name) && !/unaligned/i.test(f.name));
+  const fl = files.filter(f => /fluorescence/i.test(f.name));
+  if (fl.length) files = fl;
+  $('#loadNote').textContent = `Reading ${files.length} file(s)…`;
+  const items = []; let used = 0;
+  for (const f of files) {
+    try { const got = parseRecording(await f.text(), f.webkitRelativePath || f.name); if (got.length) { used++; items.push(...got); } } catch (e) { console.warn(f.name, e); }
+  }
+  S.pool = shuffle(items); S.cursor = 0;
+  const chans = new Set(items.map(i => i.file + i.channel)).size;
+  $('#loadNote').textContent = items.length
+    ? `Loaded ${items.length} five-minute windows from ${chans} channel(s) in ${used} file(s). About 1 in ${GOLD_EVERY} mice will be synthetic gold checks.`
+    : 'No photometry columns found. Use RWD Fluorescence.csv or a CSV with Time, Fluorescence, Isosbestic.';
+}
+$('#fileIn').addEventListener('change', e => loadFiles(e.target.files));
+$('#dirIn').addEventListener('change', e => loadFiles(e.target.files));
+
+function startShift() {
+  S.rater = ($('#rater').value || 'anon').trim();
+  const len = +$('#shiftLen').value;
+  S.queue = []; S.shift = [];
+  const real = S.pool.slice(S.cursor, S.cursor + len - Math.round(len / GOLD_EVERY));
+  S.cursor += real.length;
+  S.mode = real.length ? 'real' : 'training';
+  if (S.mode === 'training') for (let i = 0; i < len; i++) S.queue.push(goldItem());
+  else { S.queue = real.slice(); while (S.queue.length < len) S.queue.splice(irnd(1, S.queue.length), 0, goldItem()); }
+  S.i = 0;
+  $('#hRater').textContent = S.rater; $('#hDay').textContent = S.day;
+  $('#startModal').classList.add('hidden'); $('#endModal').classList.add('hidden');
+  showItem();
+}
+$('#startBtn').addEventListener('click', startShift);
+
+function setTool(name, on) {
+  S.tools[name] = on; if (on) S.used.add(name);
+  document.querySelector(`.tool[data-tool="${name}"]`).classList.toggle('on', on);
+  $('#led405').classList.toggle('on', !!S.tools.ref);
+  $('#trace').classList.toggle('loupe', !!S.tools.loupe);
+  if (name === 'loupe' && !on) S.zoom = null;
+  drawTrace(); drawScope();
+}
+document.querySelectorAll('.tool').forEach(b => b.addEventListener('click', () => { if (S.item) setTool(b.dataset.tool, !S.tools[b.dataset.tool]); }));
+$('#trace').addEventListener('click', e => {
+  if (!S.tools.loupe || !S.item) return;
+  if (S.zoom) { S.zoom = null; drawTrace(); return; }
+  const r = e.currentTarget.getBoundingClientRect(), frac = (e.clientX - r.left - 44) / (r.width - 56);
+  const c = Math.max(15, Math.min(WIN - 15, frac * WIN)); S.zoom = [c - 15, c + 15]; drawTrace();
+});
+
+function showItem() {
+  const it = S.item = S.queue[S.i];
+  S.tools = {}; S.used = new Set(); S.zoom = null;
+  document.querySelectorAll('.tool').forEach(b => b.classList.remove('on'));
+  $('#led405').classList.remove('on'); $('#trace').classList.remove('loupe');
+  const clock = 22 * 60 + S.i * 25; $('#hClock').textContent = `${String(Math.floor(clock / 60) % 24).padStart(2, '0')}:${String(clock % 60).padStart(2, '0')}`;
+  $('#hCount').textContent = `${S.i}/${S.queue.length}`; $('#hBar').style.width = S.i / S.queue.length * 100 + '%';
+  $('#cName').textContent = it.source === 'synthetic' || S.mode === 'training' ? it.name : 'Subject #' + (S.i + 1);
+  if (S.mode === 'real') $('#cName').textContent = 'Subject #' + (S.i + 1);
+  const fields = S.mode === 'real' && it.source === 'synthetic'
+    ? (w => [['File', pick(S.pool).file], ['Channel', 'CH1'], ['Window', `${w + 1} (${fmtT(w * WIN)}–${fmtT(w * WIN + WIN)})`], ['Rate', S.pool[0].fields[3][1]]])(irnd(0, 10))
+    : it.fields;
+  $('#cFields').replaceChildren(...fields.flatMap(([k, v]) => { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; return [dt, dd]; }));
+  $('#stamp').className = 'stamp'; $('#stamp').textContent = '';
+  $('#bubble').textContent = S.mode === 'real' ? pick(REAL_SAY) : it.say;
+  $('#fur').setAttribute('fill', it.fur[0]); $('#fur2').setAttribute('fill', it.fur[1]); $('#ear').setAttribute('stroke', it.fur[1]);
+  $('#scrTitle').textContent = `ACQ ▸ ${S.mode === 'real' && it.source !== 'synthetic' ? it.channel : 'CH1'} 470 nm`;
+  $('#scrRange').textContent = S.tools.raw ? '5:00 window' : '5:00 window · robust Z';
+  $('#scrFoot').textContent = 'Signal locked. Make your call.';
+  const mw = $('#mouseWrap'); mw.className = 'in'; void mw.offsetWidth; mw.className = '';
+  drawTrace(); drawScope();
+  S.t0 = performance.now(); S.busy = false;
+  document.querySelectorAll('.big').forEach(b => b.disabled = false);
+}
+
+function decide(label) {
+  if (S.busy || !S.item || !$('#sticky').classList.contains('hidden')) return;
+  S.busy = true; document.querySelectorAll('.big').forEach(b => b.disabled = true);
+  const it = S.item, rt = Math.round(performance.now() - S.t0);
+  const credit = it.gold ? [1, .5, 0][Math.abs(ORDER[label] - ORDER[it.gold])] : '';
+  const rec = {
+    rater: S.rater, day: S.day, mode: S.mode, item_id: it.id, source: it.source, file: it.file, channel: it.channel,
+    window: it.win, t_start_s: it.tStart, t_end_s: it.tEnd, label, rt_ms: rt, tools: [...S.used].join(';'),
+    gold_label: it.gold || '', credit, archetype: it.archetype || '', decided_at: new Date().toString()
+  };
+  S.labels.push(rec); S.shift.push(rec); save();
+  const st = $('#stamp'); st.textContent = { accept: 'ACCEPTED', flag: 'FLAGGED', reject: 'REJECTED' }[label];
+  st.style.color = st.style.borderColor = { accept: '#1f7a3a', flag: '#a86c00', reject: '#b3261e' }[label]; st.classList.add('show');
+  $('#mouseWrap').className = { accept: 'out-right', flag: 'out-up', reject: 'out-down' }[label];
+  $('#scrFoot').textContent = 'Subject unclipped.';
+  const next = () => { S.i++; S.i < S.queue.length ? showItem() : endShift(); };
+  if (it.gold && credit < 1) {
+    $('#stickyText').textContent = (S.mode === 'real' ? 'That was one of my check recordings. ' : '') + ARCH[it.archetype].why;
+    $('#sticky').classList.remove('hidden');
+    S.afterSticky = next;
+  } else setTimeout(next, 520);
+}
+$('#stickyOk').addEventListener('click', () => { $('#sticky').classList.add('hidden'); const f = S.afterSticky; S.afterSticky = null; f && f(); });
+document.querySelectorAll('.big').forEach(b => b.addEventListener('click', () => decide(b.dataset.label)));
+
+function endShift() {
+  const gold = S.shift.filter(r => r.gold_label), credit = gold.reduce((a, r) => a + r.credit, 0);
+  const badIn = gold.some(r => r.gold_label === 'reject' && r.label === 'accept');
+  S.paper = Math.min(100, Math.max(0, S.paper + credit * 2 - (badIn ? 6 : 0))); save();
+  const rts = S.shift.map(r => r.rt_ms).sort((a, b) => a - b);
+  const toolUse = k => Math.round(S.shift.filter(r => r.tools.split(';').includes(k)).length / S.shift.length * 100);
+  const counts = l => S.shift.filter(r => r.label === l).length;
+  $('#endTitle').textContent = badIn ? 'Reviewer 2 has entered the chat' : S.paper >= 100 ? 'Manuscript submitted!' : `Day ${S.day} complete`;
+  $('#endText').textContent = badIn
+    ? 'A recording you accepted had obvious artifacts. Reviewer 2 noticed. Manuscript progress set back.'
+    : `${S.shift.length} mice processed${S.mode === 'real' ? `, ${S.shift.length - gold.length} of them real recordings` : ' (training shift)'}.`;
+  const stats = [
+    [`${counts('accept')}/${counts('flag')}/${counts('reject')}`, 'accept / flag / reject'],
+    [gold.length ? Math.round(credit / gold.length * 100) + '%' : '—', `check accuracy (${gold.length} checks)`],
+    [(rts[rts.length >> 1] / 1000).toFixed(1) + ' s', 'median decision time'],
+    [toolUse('ref') + '%', 'used 405 overlay'],
+    [toolUse('loupe') + '%', 'used loupe'],
+    [toolUse('scope') + '%', 'used spectrum']
+  ];
+  $('#endStats').replaceChildren(...stats.map(([b, s]) => { const d = document.createElement('div'); d.className = 'stat'; d.innerHTML = '<b></b><span></span>'; d.firstChild.textContent = b; d.lastChild.textContent = s; return d; }));
+  $('#paperBar').style.width = S.paper + '%';
+  $('#hCount').textContent = `${S.queue.length}/${S.queue.length}`; $('#hBar').style.width = '100%';
+  $('#csvBox').classList.add('hidden');
+  $('#endModal').classList.remove('hidden');
+  S.day++; S.item = null;
+}
+$('#nextShift').addEventListener('click', startShift);
+$('#toMenu').addEventListener('click', () => { $('#endModal').classList.add('hidden'); $('#startModal').classList.remove('hidden'); savedNote(); });
+
+// ---------- export ----------
+const COLS = ['rater', 'day', 'mode', 'item_id', 'source', 'file', 'channel', 'window', 't_start_s', 't_end_s', 'label', 'rt_ms', 'tools', 'gold_label', 'credit', 'archetype', 'decided_at'];
+const csv = rows => [COLS.join(','), ...rows.map(r => COLS.map(c => { const v = String(r[c] ?? ''); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }).join(','))].join('\n');
+function download(rows, box) {
+  const text = csv(rows);
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = `traces_please_labels_${S.rater || 'anon'}.csv`; document.body.append(a); a.click(); a.remove(); } catch {}
+  if (box) { box.value = text; box.classList.remove('hidden'); }
+}
+async function copy(rows, btn) { try { await navigator.clipboard.writeText(csv(rows)); btn.textContent = 'Copied!'; } catch { btn.textContent = 'Copy failed'; } setTimeout(() => btn.textContent = 'Copy CSV', 1500); }
+$('#dlAll').addEventListener('click', () => download(S.labels));
+$('#copyAll').addEventListener('click', e => copy(S.labels, e.currentTarget));
+$('#dlShift').addEventListener('click', () => download(S.shift, $('#csvBox')));
+$('#copyShift').addEventListener('click', e => copy(S.shift, e.currentTarget));
+$('#clearAll').addEventListener('click', e => {
+  if (e.currentTarget.dataset.armed) { S.labels = []; S.paper = 0; save(); savedNote(); e.currentTarget.textContent = 'Clear saved labels'; delete e.currentTarget.dataset.armed; }
+  else { e.currentTarget.dataset.armed = 1; e.currentTarget.textContent = 'Click again to clear'; }
+});
+
+// ---------- keys & resize ----------
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || !S.item) return;
+  const k = e.key.toLowerCase();
+  if (!$('#sticky').classList.contains('hidden')) { if (k === 'enter' || k === ' ') { e.preventDefault(); $('#stickyOk').click(); } return; }
+  const map = { a: 'accept', 1: 'accept', f: 'flag', 2: 'flag', r: 'reject', 3: 'reject' };
+  const tools = { v: 'ref', z: 'loupe', w: 'raw', s: 'scope' };
+  if (map[k]) decide(map[k]);
+  else if (tools[k]) setTool(tools[k], !S.tools[tools[k]]);
+  else if (k === 'escape' && S.zoom) { S.zoom = null; drawTrace(); }
+});
+const ro = new ResizeObserver(() => { drawTrace(); drawScope(); }); ro.observe($('#trace'));
+}
+</script>
+</body>
+</html>
