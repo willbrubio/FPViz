@@ -500,9 +500,8 @@ $('#trace').addEventListener('click', e => {
 
 function showItem() {
   const it = S.item = S.queue[S.i];
-  S.tools = {}; S.used = new Set(); S.zoom = null;
-  document.querySelectorAll('.tool').forEach(b => b.classList.remove('on'));
-  $('#led405').classList.remove('on'); $('#trace').classList.remove('loupe');
+  // Tools stay as the player left them; each label logs the tools that were on or opened for that trace.
+  S.used = new Set(Object.keys(S.tools).filter(k => S.tools[k])); S.zoom = null;
   const clock = 22 * 60 + S.i * 25; $('#hClock').textContent = `${String(Math.floor(clock / 60) % 24).padStart(2, '0')}:${String(clock % 60).padStart(2, '0')}`;
   $('#hCount').textContent = `${S.i}/${S.queue.length}`; $('#hBar').style.width = S.i / S.queue.length * 100 + '%';
   $('#cName').textContent = it.source === 'synthetic' || S.mode === 'training' ? it.name : 'Subject #' + (S.i + 1);
