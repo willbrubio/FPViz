@@ -4,6 +4,10 @@ A labeling game for fiber photometry quality control. Lab members label 5-minute
 **accept**, **flag** (borderline) or **reject**. The labels are for tuning the FPViz QC score
 later, for example with regression and SHAP.
 
+**Play:** [willbrubio.github.io/FPViz/game/traces-please.html](https://willbrubio.github.io/FPViz/game/traces-please.html) (preview, in Chrome or Edge)
+After the pull request is merged, the game will also be at
+[kravitzlab.github.io/FPViz/game/traces-please.html](https://kravitzlab.github.io/FPViz/game/traces-please.html).
+
 Recordings and labels stay in Box. GitHub only serves the game page.
 
 ```
@@ -39,8 +43,8 @@ python game\make_label_pack.py `
 
 ## 2. Label
 
-1. Open the game in **Chrome or Edge**, either from the GitHub Pages link or by
-   double-clicking `traces-please.html`.
+1. Open the [game](https://willbrubio.github.io/FPViz/game/traces-please.html) in **Chrome
+   or Edge**, or double-click `traces-please.html`.
 2. Enter your initials and choose **Open label pack…**. Pick the `v1` folder in Box Drive
    and allow the browser to edit files there.
 3. **Clock in.**
