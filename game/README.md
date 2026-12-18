@@ -29,7 +29,7 @@ reads it. Videos and processed files are skipped.
 ```powershell
 python game\make_label_pack.py `
   "C:\Users\william.b\Box\Kravitz Lab Box Drive\Photometry_QC_Data" `
-  "C:\Users\william.b\Box\Kravitz Lab Box Drive\Photometry_QC_LabelPack\v1"
+  "C:\Users\william.b\Box\Kravitz Lab Box Drive\Photometry_QC_Data\Photometry_QC_LabelPack\v1"
 ```
 
 - Each top-level folder is a sensor (`GCaMP8f`, `GrabDA3m`, …). By default the script takes
