@@ -34,6 +34,7 @@ header .meta b{color:var(--ink);font-weight:400}
     <span>Clock <b id="hClock">22:00</b></span>
     <span>Shift <span class="shiftbar"><i id="hBar"></i></span> <b id="hCount">0/0</b></span>
     <span>Tech <b id="hRater">—</b></span>
+    <span id="saveNote"></span>
   </div>
 </header>
 
@@ -50,7 +51,7 @@ main{max-width:1320px;margin:0 auto;padding:14px 16px 24px;display:grid;gap:14px
 #stage{grid-area:stage;min-height:330px;overflow:hidden;background:linear-gradient(#141824 0 60%,#2a2216 60%);}
 #commutator{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:46px;height:30px;background:#5b6478;border:3px solid #2b3140;border-radius:3px}
 #commutator::after{content:"";position:absolute;left:50%;top:100%;width:4px;height:12px;margin-left:-2px;background:#9aa6bf}
-#ledbox{position:absolute;top:14px;left:12px;width:64px;padding:4px;background:#101319;border:2px solid #3a4256;font-size:11px;color:var(--dim);text-align:center;line-height:1.1}
+#ledbox{position:absolute;top:34px;left:12px;width:64px;padding:4px;background:#101319;border:2px solid #3a4256;font-size:11px;color:var(--dim);text-align:center;line-height:1.1}
 #ledbox .led{display:inline-block;width:10px;height:10px;border-radius:50%;margin:3px 3px 0;background:#222}
 #led470.on{background:var(--blue);box-shadow:0 0 8px var(--blue)}
 #led405.on{background:var(--vio);box-shadow:0 0 8px var(--vio)}
@@ -197,18 +198,15 @@ input[type=text],select{background:#0b0e14;border:2px solid var(--edge);color:va
 .paper i{display:block;height:100%;background:linear-gradient(90deg,var(--blue),var(--phos));width:0;transition:width .8s}
 #csvBox{width:100%;height:90px;background:#0b0e14;color:var(--dim);border:2px solid var(--edge);font:12px ui-monospace,monospace}
 </style>
-<footer>Prototype for FPViz. Each card is one channel × one 5-minute window. Display: per-window linear detrend, 405 scaled to 470 by least squares, robust Z (median / MAD) on a fixed −6 to 16 Z axis. Synthetic mice are gold items with known answers; labels are saved in this browser only.</footer>
+<footer>Prototype for FPViz. Each card is one channel × one 5-minute window. Display: per-window linear detrend, 405 scaled to 470 by least squares, robust Z (median / MAD) on a fixed −6 to 16 Z axis. Synthetic mice are gold checks with known answers. With a label pack open (Chrome or Edge), each decision is written to the pack’s labels folder; every label is also kept in this browser as a backup.</footer>
 
 <div id="startModal" class="modal">
   <div class="sheet">
     <h2>Night shift at the photometry rig</h2>
     <p>Mice come to your rig one at a time. Clip them in, watch five minutes of signal, and decide: <b style="color:var(--phos)">accept</b> it into the dataset, <b style="color:var(--amber)">flag</b> it for the PI, or <b style="color:var(--red)">reject</b> it.</p>
     <div class="row"><label for="rater">Your initials</label><input id="rater" type="text" maxlength="12" placeholder="e.g. WB" autocomplete="off"><label for="shiftLen">Mice per shift</label><select id="shiftLen"><option>10</option><option selected>15</option><option>25</option><option>40</option></select></div>
-    <div class="row">
-      <span class="btn fileBtn">Load recordings…<input id="fileIn" type="file" accept=".csv" multiple></span>
-      <span class="btn fileBtn">Load folder…<input id="dirIn" type="file" webkitdirectory multiple></span>
-    </div>
-    <div id="loadNote">No recordings loaded: the shift will be a training shift with synthetic mice only.</div>
+    <div class="row"><button class="btn" id="packBtn">Open label pack…</button><button class="btn" id="closePack" hidden>Close pack</button></div>
+    <div id="loadNote">No label pack open. Clock in for a training shift with synthetic mice, or open a pack from Box to label real recordings.</div>
     <div class="row"><button class="btn primary" id="startBtn">Clock in</button><span id="savedNote" style="color:var(--dim);font-size:14px"></span></div>
     <div class="row"><button class="btn" id="dlAll">Download all labels (CSV)</button><button class="btn" id="copyAll">Copy CSV</button><button class="btn" id="clearAll">Clear saved labels</button></div>
   </div>
@@ -218,6 +216,7 @@ input[type=text],select{background:#0b0e14;border:2px solid var(--edge);color:va
   <div class="sheet">
     <h2 id="endTitle">Shift complete</h2>
     <p id="endText"></p>
+    <p id="endSave" style="font-size:14px"></p>
     <div class="stats" id="endStats"></div>
     <div style="font-size:14px;color:var(--dim)">Manuscript progress</div>
     <div class="paper"><i id="paperBar"></i></div>
@@ -294,60 +293,107 @@ function synth(key) {
   const fur = pick(FURS);
   return {
     id: 'syn-' + Math.random().toString(36).slice(2, 9), source: 'synthetic', gold: A.cls, archetype: key,
-    name: A.name, say: A.say, fur, t, sig, ref, fs, tStart: 0, tEnd: WIN, file: '', channel: 'CH1', win: 0,
+    name: A.name, say: A.say, fur, t, sig, ref, fs, tStart: 0, tEnd: WIN, file: '', channel: 'CH1', sensor: '',
     fields: [['ID', 'M-' + irnd(100, 999)], ['Strain', pick(STRAINS)], ['Sensor', pick(SENSORS)], ['Region', pick(REGIONS)], ['Days post-op', irnd(...(A.dpo || [21, 45]))], ['Session', '5 min']]
   };
 }
 function goldItem() { const cls = pick(['accept', 'accept', 'flag', 'reject', 'reject']); return synth(pick(BY_CLASS[cls])); }
 
-// ---------- real recordings: RWD (CHn-410 / CHn-470) or Time, Fluorescence, Isosbestic ----------
-function parseRecording(text, name) {
-  let lines = text.split(/\r?\n/);
-  while (lines.length && (!lines[0].trim() || lines[0].trim().startsWith('{'))) lines.shift();
-  if (!lines.length) return [];
-  const head = lines[0].split(',').map(s => s.trim()), lower = head.map(s => s.toLowerCase());
-  const fibers = {}, chans = [];
-  head.forEach((h, i) => { const m = /^CH(\d+)-(\d{3})$/i.exec(h); if (m) (fibers[m[1]] ??= {})[m[2]] = i; });
-  let ti = -1;
-  if (Object.keys(fibers).length) {
-    ti = lower.indexOf('timestamp');
-    for (const [num, w] of Object.entries(fibers)) {
-      if (w['410'] == null) continue;
-      const sigs = Object.keys(w).filter(x => x !== '410').sort();
-      for (const s of sigs) chans.push({ id: sigs.length > 1 ? `CH${num}-${s}` : `CH${num}`, si: w[s], ri: w['410'] });
-    }
-  } else {
-    ti = lower.indexOf('time');
-    const fi = lower.indexOf('fluorescence');
-    let ri = lower.indexOf('isosbestic'); if (ri < 0) ri = lower.indexOf('isobestic');
-    if (fi >= 0 && ri >= 0) chans.push({ id: 'CH1', si: fi, ri });
+// ---------- label packs (built by make_label_pack.py, kept in Box) ----------
+function parseCSV(text) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); f = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
+    else f += c;
   }
-  if (ti < 0 || !chans.length) return [];
-  const rows = [];
-  for (let r = 1; r < lines.length; r++) { if (lines[r]) rows.push(lines[r].split(',')); }
-  const items = [];
-  for (const ch of chans) {
-    const T = [], S = [], R = [];
-    for (const c of rows) { const a = +c[ti], b = parseFloat(c[ch.si]), d = parseFloat(c[ch.ri]); if (isFinite(a) && isFinite(b) && isFinite(d)) { T.push(a); S.push(b); R.push(d); } }
-    if (T.length < 100) continue;
-    const dts = []; for (let i = 1; i < Math.min(T.length, 2000); i++) dts.push(T[i] - T[i - 1]);
-    dts.sort((a, b) => a - b);
-    const scale = dts[dts.length >> 1] > 1 ? .001 : 1;   // RWD TimeStamp is in ms
-    const t0 = T[0], dt = dts[dts.length >> 1] * scale, fs = 1 / dt;
-    const dur = (T[T.length - 1] - t0) * scale;
-    for (let w = 0; w * WIN < dur; w++) {
-      const a = w * WIN, b = a + WIN, idx = [];
-      for (let i = 0; i < T.length; i++) { const tt = (T[i] - t0) * scale; if (tt >= a && tt < b) idx.push(i); }
-      if (idx.length < .8 * WIN * fs) continue;
-      items.push({
-        id: `${name}|${ch.id}|${w}`, source: 'real', file: name, channel: ch.id, win: w, tStart: a, tEnd: b, fs,
-        t: Float64Array.from(idx, i => (T[i] - t0) * scale - a), sig: Float64Array.from(idx, i => S[i]), ref: Float64Array.from(idx, i => R[i]),
-        say: pick(REAL_SAY), fur: pick(FURS),
-        fields: [['File', name], ['Channel', ch.id], ['Window', `${w + 1} (${fmtT(a)}–${fmtT(b)})`], ['Rate', fs.toFixed(1) + ' Hz']]
-      });
-    }
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  const head = (rows.shift() || []).map(h => h.trim());
+  return rows.map(r => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])));
+}
+async function fileAt(dir, path) { const parts = path.split('/'); for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p); return dir.getFileHandle(parts[parts.length - 1]); }
+async function readText(dir, path) { return (await (await fileAt(dir, path)).getFile()).text(); }
+function note(msg, bad) { const n = $('#loadNote'); n.textContent = msg; n.style.color = bad ? 'var(--red)' : ''; }
+
+async function openPack() {
+  if (!window.showDirectoryPicker) { note('This browser cannot save labels into a folder. Open the game in Chrome or Edge to use a label pack.', true); return; }
+  let dir;
+  try { dir = await showDirectoryPicker({ id: 'traces-please-pack', mode: 'readwrite' }); }
+  catch (e) { if (e.name !== 'AbortError') note('Could not open that folder: ' + e.message, true); return; }
+  note('Reading pack…');
+  try {
+    const windows = parseCSV(await readText(dir, 'manifest.csv'));
+    let meta = {}; try { meta = JSON.parse(await readText(dir, 'pack.json')); } catch {}
+    const labelsDir = await dir.getDirectoryHandle('labels', { create: true });
+    S.pack = { dir, labelsDir, windows, meta, version: meta.version || dir.name, byId: new Map(windows.map(w => [w.window_id, w])), sensors: [...new Set(windows.map(w => w.sensor))] };
+    await readPackLabels();
+    showPackNote();
+  } catch (e) {
+    S.pack = null;
+    note('That folder is not a label pack. Pick the folder that holds manifest.csv, for example Photometry_QC_LabelPack\\v1.', true);
   }
-  return items;
+  $('#closePack').hidden = !S.pack;
+}
+// Count labels already in labels/ (everyone's files) so windows with fewer labels come first.
+async function readPackLabels() {
+  const P = S.pack; P.counts = new Map(); P.byRater = new Map(); P.total = 0;
+  for await (const h of P.labelsDir.values()) {
+    if (h.kind !== 'file' || !/\.csv$/i.test(h.name)) continue;
+    let rows; try { rows = parseCSV(await (await h.getFile()).text()); } catch { continue; }
+    for (const r of rows) if (r.source === 'pack' && P.byId.has(r.window_id)) countLabel(r.rater, r.window_id);
+  }
+}
+const isTest = rater => /^test$/i.test(String(rater).trim());
+function countLabel(rater, id) {
+  const P = S.pack, k = String(rater).toLowerCase();
+  if (!isTest(rater)) { P.counts.set(id, (P.counts.get(id) || 0) + 1); P.total++; }
+  if (!P.byRater.has(k)) P.byRater.set(k, new Set());
+  P.byRater.get(k).add(id);
+}
+function showPackNote() {
+  const P = S.pack; if (!P) return;
+  const rater = $('#rater').value.trim().toLowerCase(), shared = P.windows.filter(w => w.overlap === '1').length;
+  const mine = rater ? (P.byRater.get(rater)?.size || 0) : null;
+  note(`Pack ${P.version}: ${P.windows.length} windows (${P.sensors.join(', ')}), ${shared} shared by every rater. `
+    + `${P.total} labels from ${[...P.byRater.keys()].filter(k => !isTest(k)).length} rater(s) so far${mine === null || isTest(rater) ? '' : `, ${mine} of them yours`}. `
+    + (isTest(rater) ? `Initials TEST: labels go to ${P.dir.name}/labels/_test/ and are left out of the merge.` : `Labels save to ${P.dir.name}/labels/.`));
+}
+// Shared (overlap) windows first, then the windows with the fewest labels from anyone.
+function packQueue(n) {
+  const P = S.pack, done = P.byRater.get(S.rater.toLowerCase()) || new Set();
+  const left = P.windows.filter(w => !done.has(w.window_id));
+  const shared = shuffle(left.filter(w => w.overlap === '1'));
+  const rest = shuffle(left.filter(w => w.overlap !== '1')).sort((a, b) => (P.counts.get(a.window_id) || 0) - (P.counts.get(b.window_id) || 0));
+  return [...shared, ...rest].slice(0, n).map(w => ({
+    id: w.window_id, source: 'pack', w, sensor: w.sensor, file: w.recording, channel: w.channel, tStart: +w.t_start_s, tEnd: +w.t_end_s,
+    fur: pick(FURS), fields: [['Sensor', w.sensor], ['Channel', w.channel + (w.signal_nm ? ` · ${w.signal_nm} nm` : '')], ['Window', `${fmtT(+w.t_start_s)}–${fmtT(+w.t_end_s)}`]]
+  }));
+}
+function loadItem(it) {
+  if (it.t) return Promise.resolve();
+  return it.loading ??= (async () => {
+    const rows = (await readText(S.pack.dir, it.w.path)).trim().split(/\r?\n/).slice(1), n = rows.length;
+    const t = new Float64Array(n), sig = new Float64Array(n), ref = new Float64Array(n);
+    rows.forEach((r, i) => { const [a, b, c] = r.split(','); t[i] = +a; sig[i] = +b; ref[i] = +c; });
+    if (n < 50) throw Error('window file is empty');
+    Object.assign(it, { sig, ref, fs: +it.w.fs_hz || (n - 1) / (t[n - 1] - t[0]) }); it.t = t;
+  })();
+}
+// One file per rater per shift, rewritten after every decision, so Box syncs it within seconds.
+const two = n => String(Math.floor(Math.abs(n))).padStart(2, '0');
+const stamp = (d = new Date()) => `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+const localISO = (d = new Date()) => { const z = -d.getTimezoneOffset(); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}${z >= 0 ? '+' : '-'}${two(z / 60)}:${two(z % 60)}`; };
+let writing = Promise.resolve();
+function writeSession() {
+  const s = S.session; if (!s) return writing;
+  return writing = writing.then(async () => {
+    const out = $('#saveNote');
+    try { const w = await s.handle.createWritable(); await w.write(csv(s.rows)); await w.close(); s.ok = true; out.textContent = `Saved ${s.rows.length} ✓`; out.style.color = 'var(--phos)'; }
+    catch (e) { s.ok = false; out.textContent = 'Not saved to pack'; out.style.color = 'var(--red)'; console.warn(e); }
+  });
 }
 const fmtT = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
@@ -384,7 +430,7 @@ function series(g, t, y, x0, x1, X, Y, color, w) {
 function drawTrace() {
   const c = $('#trace'), [g, W, H] = fit(c), it = S.item;
   g.clearRect(0, 0, W, H);
-  if (!it) return;
+  if (!it || !it.t) return;
   const L = 44, R = 12, T = 10, B = 26, pw = W - L - R, ph = H - T - B;
   const [x0, x1] = S.zoom || [0, WIN];
   const X = v => L + (v - x0) / (x1 - x0) * pw;
@@ -422,7 +468,7 @@ function drawScope() {
   const c = $('#scope'), [g, W, H] = fit(c), it = S.item;
   $('#scopeOff').classList.toggle('hidden', !!S.tools.scope);
   g.clearRect(0, 0, W, H);
-  if (!S.tools.scope || !it) return;
+  if (!S.tools.scope || !it || !it.t) return;
   const z = prep(it).zs, N = 512, P = new Float64Array(N / 2);
   let segs = 0;
   for (let s = 0; s + N <= z.length; s += N / 2) {
@@ -441,44 +487,42 @@ function drawScope() {
 }
 
 // ---------- game state ----------
-const S = { rater: '', day: 1, mode: 'training', pool: [], cursor: 0, queue: [], i: 0, item: null, tools: {}, used: new Set(), t0: 0, busy: false, shift: [], paper: 0, labels: [] };
+const S = { rater: '', day: 1, mode: 'training', pack: null, session: null, queue: [], i: 0, item: null, tools: {}, used: new Set(), t0: 0, busy: false, shift: [], paper: 0, labels: [] };
 try { S.labels = JSON.parse(localStorage.getItem(STORE) || '[]'); } catch { S.labels = []; }
 try { S.paper = +localStorage.getItem(STORE + '.paper') || 0; } catch {}
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S.labels)); localStorage.setItem(STORE + '.paper', S.paper); } catch {} };
-function savedNote() { $('#savedNote').textContent = S.labels.length ? `${S.labels.length} labels saved in this browser` : ''; }
+function savedNote() { $('#savedNote').textContent = S.labels.length ? `${S.labels.length} labels kept in this browser` : ''; }
 savedNote();
+$('#packBtn').addEventListener('click', openPack);
+$('#closePack').addEventListener('click', () => { S.pack = null; $('#closePack').hidden = true; note('Pack closed. Clock in for a training shift, or open a pack.'); });
+$('#rater').addEventListener('input', showPackNote);
 
-async function loadFiles(list) {
-  let files = [...list].filter(f => /\.csv$/i.test(f.name) && !/unaligned/i.test(f.name));
-  const fl = files.filter(f => /fluorescence/i.test(f.name));
-  if (fl.length) files = fl;
-  $('#loadNote').textContent = `Reading ${files.length} file(s)…`;
-  const items = []; let used = 0;
-  for (const f of files) {
-    try { const got = parseRecording(await f.text(), f.webkitRelativePath || f.name); if (got.length) { used++; items.push(...got); } } catch (e) { console.warn(f.name, e); }
-  }
-  S.pool = shuffle(items); S.cursor = 0;
-  const chans = new Set(items.map(i => i.file + i.channel)).size;
-  $('#loadNote').textContent = items.length
-    ? `Loaded ${items.length} five-minute windows from ${chans} channel(s) in ${used} file(s). About 1 in ${GOLD_EVERY} mice will be synthetic gold checks.`
-    : 'No photometry columns found. Use RWD Fluorescence.csv or a CSV with Time, Fluorescence, Isosbestic.';
-}
-$('#fileIn').addEventListener('change', e => loadFiles(e.target.files));
-$('#dirIn').addEventListener('change', e => loadFiles(e.target.files));
-
-function startShift() {
-  S.rater = ($('#rater').value || 'anon').trim();
+async function startShift() {
+  S.rater = $('#rater').value.trim();
+  if (S.pack && !S.rater) { note('Enter your initials first, so your labels are credited to you.', true); $('#rater').focus(); return; }
+  S.rater ||= 'anon';
   const len = +$('#shiftLen').value;
-  S.queue = []; S.shift = [];
-  const real = S.pool.slice(S.cursor, S.cursor + len - Math.round(len / GOLD_EVERY));
-  S.cursor += real.length;
-  S.mode = real.length ? 'real' : 'training';
+  S.shift = []; S.i = 0; S.session = null;
+  const real = S.pack ? packQueue(len - Math.round(len / GOLD_EVERY)) : [];
+  if (S.pack && !real.length) note(`You have labeled every window in pack ${S.pack.version}. This is a training shift.`);
+  S.mode = real.length ? 'pack' : 'training';
+  S.queue = real.slice();
   if (S.mode === 'training') for (let i = 0; i < len; i++) S.queue.push(goldItem());
-  else { S.queue = real.slice(); while (S.queue.length < len) S.queue.splice(irnd(1, S.queue.length), 0, goldItem()); }
-  S.i = 0;
+  else while (S.queue.length < len) S.queue.splice(irnd(1, S.queue.length), 0, goldItem());
+  if (S.pack) {
+    try {
+      // Initials "test" write to labels/_test/, which the merge (labels/*.csv) and the label counts ignore.
+      const test = isTest(S.rater), dir = test ? await S.pack.labelsDir.getDirectoryHandle('_test', { create: true }) : S.pack.labelsDir;
+      const handle = await dir.getFileHandle(`${S.rater.replace(/[^\w-]/g, '') || 'anon'}_${stamp()}.csv`, { create: true });
+      S.session = { handle, rows: [], where: `labels/${test ? '_test/' : ''}${handle.name}`, test };
+    }
+    catch (e) { note('Could not create your label file in the pack: ' + e.message, true); return; }
+  }
+  $('#saveNote').textContent = S.session ? `${S.session.test ? 'TEST (not merged): ' : 'Saving to '}${S.session.where}` : 'Training: kept in this browser';
+  $('#saveNote').style.color = '';
   $('#hRater').textContent = S.rater; $('#hDay').textContent = S.day;
   $('#startModal').classList.add('hidden'); $('#endModal').classList.add('hidden');
-  showItem();
+  await showItem();
 }
 $('#startBtn').addEventListener('click', startShift);
 
@@ -498,48 +542,59 @@ $('#trace').addEventListener('click', e => {
   const c = Math.max(15, Math.min(WIN - 15, frac * WIN)); S.zoom = [c - 15, c + 15]; drawTrace();
 });
 
-function showItem() {
-  const it = S.item = S.queue[S.i];
+async function showItem() {
+  const it = S.item = S.queue[S.i], inPack = S.mode === 'pack';
   // Tools stay as the player left them; each label logs the tools that were on or opened for that trace.
-  S.used = new Set(Object.keys(S.tools).filter(k => S.tools[k])); S.zoom = null;
-  const clock = 22 * 60 + S.i * 25; $('#hClock').textContent = `${String(Math.floor(clock / 60) % 24).padStart(2, '0')}:${String(clock % 60).padStart(2, '0')}`;
+  S.used = new Set(Object.keys(S.tools).filter(k => S.tools[k])); S.zoom = null; S.busy = true;
+  document.querySelectorAll('.big').forEach(b => b.disabled = true);
+  const clock = 22 * 60 + S.i * 25; $('#hClock').textContent = `${two(Math.floor(clock / 60) % 24)}:${two(clock % 60)}`;
   $('#hCount').textContent = `${S.i}/${S.queue.length}`; $('#hBar').style.width = S.i / S.queue.length * 100 + '%';
-  $('#cName').textContent = it.source === 'synthetic' || S.mode === 'training' ? it.name : 'Subject #' + (S.i + 1);
-  if (S.mode === 'real') $('#cName').textContent = 'Subject #' + (S.i + 1);
-  const fields = S.mode === 'real' && it.source === 'synthetic'
-    ? (w => [['File', pick(S.pool).file], ['Channel', 'CH1'], ['Window', `${w + 1} (${fmtT(w * WIN)}–${fmtT(w * WIN + WIN)})`], ['Rate', S.pool[0].fields[3][1]]])(irnd(0, 10))
+  $('#cName').textContent = inPack ? 'Subject #' + (S.i + 1) : it.name;
+  const fields = inPack && it.source === 'synthetic'
+    ? [['Sensor', pick(S.pack.sensors)], ['Channel', 'CH1 · 470 nm'], ['Window', (w => `${fmtT(w * WIN)}–${fmtT(w * WIN + WIN)}`)(irnd(0, 10))]]
     : it.fields;
   $('#cFields').replaceChildren(...fields.flatMap(([k, v]) => { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; return [dt, dd]; }));
   $('#stamp').className = 'stamp'; $('#stamp').textContent = '';
-  $('#bubble').textContent = S.mode === 'real' ? pick(REAL_SAY) : it.say;
+  $('#bubble').textContent = inPack ? pick(REAL_SAY) : it.say;
   $('#fur').setAttribute('fill', it.fur[0]); $('#fur2').setAttribute('fill', it.fur[1]); $('#ear').setAttribute('stroke', it.fur[1]);
-  $('#scrTitle').textContent = `ACQ ▸ ${S.mode === 'real' && it.source !== 'synthetic' ? it.channel : 'CH1'} 470 nm`;
+  $('#scrTitle').textContent = `ACQ ▸ ${it.w ? it.channel + ' ' + (it.w.signal_nm || '470') : 'CH1 470'} nm`;
   $('#scrRange').textContent = S.tools.raw ? '5:00 window' : '5:00 window · robust Z';
-  $('#scrFoot').textContent = 'Signal locked. Make your call.';
+  $('#scrFoot').textContent = 'Clipping in…';
   const mw = $('#mouseWrap'); mw.className = 'in'; void mw.offsetWidth; mw.className = '';
+  try { await loadItem(it); }
+  catch (e) {
+    console.warn('skipping window', it.id, e);
+    S.queue.splice(S.i, 1);
+    return S.i < S.queue.length ? showItem() : endShift();
+  }
+  if (S.item !== it) return;
+  const next = S.queue[S.i + 1]; if (next) loadItem(next).catch(() => {});
   drawTrace(); drawScope();
+  $('#scrFoot').textContent = 'Signal locked. Make your call.';
   S.t0 = performance.now(); S.busy = false;
   document.querySelectorAll('.big').forEach(b => b.disabled = false);
 }
-
 function decide(label) {
   if (S.busy || !S.item || !$('#sticky').classList.contains('hidden')) return;
   S.busy = true; document.querySelectorAll('.big').forEach(b => b.disabled = true);
   const it = S.item, rt = Math.round(performance.now() - S.t0);
   const credit = it.gold ? [1, .5, 0][Math.abs(ORDER[label] - ORDER[it.gold])] : '';
+  const w = it.w || {};
   const rec = {
-    rater: S.rater, day: S.day, mode: S.mode, item_id: it.id, source: it.source, file: it.file, channel: it.channel,
-    window: it.win, t_start_s: it.tStart, t_end_s: it.tEnd, label, rt_ms: rt, tools: [...S.used].join(';'),
-    gold_label: it.gold || '', credit, archetype: it.archetype || '', decided_at: new Date().toString()
+    pack_version: S.pack?.version || '', window_id: it.id, sensor: it.sensor || '', recording: it.file || '', channel: it.channel,
+    t_start_s: it.tStart, t_end_s: it.tEnd, overlap: w.overlap ?? '', rater: S.rater, session: S.session?.handle.name || '', mode: S.mode,
+    source: it.source, label, rt_ms: rt, tools: [...S.used].join(';'), gold_label: it.gold || '', credit, archetype: it.archetype || '', decided_at: localISO()
   };
   S.labels.push(rec); S.shift.push(rec); save();
+  if (S.session) { S.session.rows.push(rec); writeSession(); }
+  if (S.pack && it.source === 'pack') countLabel(S.rater, it.id);
   const st = $('#stamp'); st.textContent = { accept: 'ACCEPTED', flag: 'FLAGGED', reject: 'REJECTED' }[label];
   st.style.color = st.style.borderColor = { accept: '#1f7a3a', flag: '#a86c00', reject: '#b3261e' }[label]; st.classList.add('show');
   $('#mouseWrap').className = { accept: 'out-right', flag: 'out-up', reject: 'out-down' }[label];
   $('#scrFoot').textContent = 'Subject unclipped.';
   const next = () => { S.i++; S.i < S.queue.length ? showItem() : endShift(); };
   if (it.gold && credit < 1) {
-    $('#stickyText').textContent = (S.mode === 'real' ? 'That was one of my check recordings. ' : '') + ARCH[it.archetype].why;
+    $('#stickyText').textContent = (S.mode === 'pack' ? 'That one was a check recording. ' : '') + ARCH[it.archetype].why;
     $('#sticky').classList.remove('hidden');
     S.afterSticky = next;
   } else setTimeout(next, 520);
@@ -557,7 +612,7 @@ function endShift() {
   $('#endTitle').textContent = badIn ? 'Reviewer 2 has entered the chat' : S.paper >= 100 ? 'Manuscript submitted!' : `Day ${S.day} complete`;
   $('#endText').textContent = badIn
     ? 'A recording you accepted had obvious artifacts. Reviewer 2 noticed. Manuscript progress set back.'
-    : `${S.shift.length} mice processed${S.mode === 'real' ? `, ${S.shift.length - gold.length} of them real recordings` : ' (training shift)'}.`;
+    : `${S.shift.length} mice processed${S.mode === 'pack' ? `, ${S.shift.length - gold.length} of them from pack ${S.pack.version}` : ' (training shift)'}.`;
   const stats = [
     [`${counts('accept')}/${counts('flag')}/${counts('reject')}`, 'accept / flag / reject'],
     [gold.length ? Math.round(credit / gold.length * 100) + '%' : '—', `check accuracy (${gold.length} checks)`],
@@ -570,14 +625,16 @@ function endShift() {
   $('#paperBar').style.width = S.paper + '%';
   $('#hCount').textContent = `${S.queue.length}/${S.queue.length}`; $('#hBar').style.width = '100%';
   $('#csvBox').classList.add('hidden');
+  $('#endSave').textContent = S.session ? 'Saving…' : 'Training shift: labels kept in this browser only.';
+  if (S.session) writeSession().then(() => { $('#endSave').textContent = S.session.ok ? `All ${S.session.rows.length} labels saved to ${S.pack.dir.name}/${S.session.where}.${S.session.test ? ' Test labels are left out of the merge.' : ''}` : 'Could not write to the pack folder. Your labels are kept in this browser: use Download or Copy CSV and put the file in the pack’s labels folder.'; $('#endSave').style.color = S.session.ok ? 'var(--phos)' : 'var(--red)'; });
   $('#endModal').classList.remove('hidden');
   S.day++; S.item = null;
 }
 $('#nextShift').addEventListener('click', startShift);
-$('#toMenu').addEventListener('click', () => { $('#endModal').classList.add('hidden'); $('#startModal').classList.remove('hidden'); savedNote(); });
+$('#toMenu').addEventListener('click', () => { $('#endModal').classList.add('hidden'); $('#startModal').classList.remove('hidden'); savedNote(); showPackNote(); });
 
 // ---------- export ----------
-const COLS = ['rater', 'day', 'mode', 'item_id', 'source', 'file', 'channel', 'window', 't_start_s', 't_end_s', 'label', 'rt_ms', 'tools', 'gold_label', 'credit', 'archetype', 'decided_at'];
+const COLS = ['pack_version', 'window_id', 'sensor', 'recording', 'channel', 't_start_s', 't_end_s', 'overlap', 'rater', 'session', 'mode', 'source', 'label', 'rt_ms', 'tools', 'gold_label', 'credit', 'archetype', 'decided_at'];
 const csv = rows => [COLS.join(','), ...rows.map(r => COLS.map(c => { const v = String(r[c] ?? ''); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }).join(','))].join('\n');
 function download(rows, box) {
   const text = csv(rows);
