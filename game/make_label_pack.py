@@ -11,7 +11,7 @@ Example (PowerShell):
 
     python game\\make_label_pack.py `
         "C:\\Users\\william.b\\Box\\Kravitz Lab Box Drive\\Photometry_QC_Data" `
-        "C:\\Users\\william.b\\Box\\Kravitz Lab Box Drive\\Photometry_QC_LabelPack\\v1"
+        "C:\\Users\\william.b\\Box\\Kravitz Lab Box Drive\\Photometry_QC_Data\\Photometry_QC_LabelPack\\v1"
 
 SOURCE_FOLDER has one subfolder per sensor (GCaMP8f, GrabDA3m, ...). Every file named
 Fluorescence.csv below it is used. Processed, unaligned and video files are ignored.

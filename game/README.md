@@ -14,7 +14,7 @@ Recordings and labels stay in Box. GitHub only serves the game page.
 Box: Photometry_QC_Data/                 raw recordings (never changed)
         │  make_label_pack.py (run on a PC with Box Drive)
         ▼
-Box: Photometry_QC_LabelPack/v1/
+Box: Photometry_QC_Data/Photometry_QC_LabelPack/v1/
         pack.json        version, settings, counts
         manifest.csv     one row per window
         windows/…        5-minute windows, downsampled to about 20 Hz
@@ -75,6 +75,6 @@ session, mode, source, label, rt_ms, tools, gold_label, credit, archetype, decid
 
 ```python
 import pandas as pd, glob
-labels = pd.concat(map(pd.read_csv, glob.glob(r"...\Photometry_QC_LabelPack\v1\labels\*.csv")))  # skips labels\_test\
+labels = pd.concat(map(pd.read_csv, glob.glob(r"...\Photometry_QC_Data\Photometry_QC_LabelPack\v1\labels\*.csv")))  # skips labels\_test\
 labels = labels[labels.rater.str.lower() != "test"]
 ```
